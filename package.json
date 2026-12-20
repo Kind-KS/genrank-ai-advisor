@@ -1,0 +1,21 @@
+{
+  "name": "genrank-ai-advisor",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "소비자용 AI 6곳 추천 판독기 — GenRank API v2 (GenRank 공모전 개발 트랙 참가번호 0039)",
+  "license": "MIT",
+  "author": "Kind-KS",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "test": "node --test tests/*.test.mjs",
+    "build:seed": "node scripts/build-seed.mjs"
+  },
+  "dependencies": {
+    "next": "16.5.3",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  }
+}
