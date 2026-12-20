@@ -9,6 +9,7 @@
 - 서비스 이름: **AI 추천 판독기**
 - 참가 번호: **0039**
 - 공개 저장소: <https://github.com/Kind-KS/genrank-ai-advisor>
+- 배포 주소: <https://genrank-ai-advisor.vercel.app> (Vercel Hobby)
 - 데이터 출처: **GenRank API v2** · 화면·문서 표기 `출처: GenRank.com`
 
 ---
@@ -155,7 +156,9 @@ node scripts/build-seed.mjs --raw ../genrank-raw-backup/raw/2026-12-21
 3. 배포 후 `GET /api/health`가 `{"ok":true,...,"apiKeyConfigured":true}`를 돌려주는지 확인합니다.
 4. 처음 한 번 각 카테고리 `/api/insight/{key}`를 열어 엣지 캐시를 채워 두면 첫 방문자도 빠르게 보고 분당 한도 여유를 지킬 수 있습니다.
 
-배포 주소는 아직 없습니다. Vercel 연동 후 이 절에 배포 URL을 추가할 예정입니다.
+배포 주소는 <https://genrank-ai-advisor.vercel.app>입니다. Vercel Hobby에 `Kind-KS/genrank-ai-advisor`를 Import하고 Environment Variables에 `GENRANK_API_KEY`를 Production·Preview용으로 넣어 Deploy했습니다. `main`에 푸시하면 같은 프로젝트로 자동 재배포됩니다.
+
+2026-12-21 기준 `GET /api/health`가 `{"ok":true,...,"apiKeyConfigured":true}`를 돌려주고, 6개 카테고리 `/api/insight/{key}`가 측정 주 2026-12-20 실데이터로 응답합니다(폴백 배너 없음, 엣지 캐시 워밍 완료).
 
 ---
 
@@ -208,7 +211,7 @@ README.md
 - `matrix`의 언급 비율은 최근 4주 답변 기준이고, 주간 순위(`rankings`)는 주간 점수 기준입니다. 두 수치의 기간이 다르므로 같은 화면에서도 1위와 "최다 언급"이 다를 수 있습니다. 화면에 각각의 기간을 적었습니다.
 - 지역별 질문은 GenRank.com이 측정하는 카페·베이커리와 치과에만 있습니다. 나머지 카테고리는 전국 단위만 측정합니다.
 - 폴백 스냅샷은 2026-12-21 수집분입니다. 이후 주가 바뀐 뒤 API 오류가 나면 스냅샷은 "측정 주 2026-12-20"임을 배너에 밝혀 표시합니다.
-- 다음 단계: Vercel Hobby에 배포하고 `GENRANK_API_KEY`를 등록한 뒤, 배포 URL과 첫 커밋 주소로 공모전 제출.
+- 다음 단계: 공모전 제출 페이지에 배포 URL(<https://genrank-ai-advisor.vercel.app>)과 첫 커밋 주소를 넣어 제출합니다.
 
 ---
 
