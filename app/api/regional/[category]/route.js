@@ -6,7 +6,7 @@ import {
   CURATED_REGIONS,
 } from "@/lib/config.js";
 import { genrankGet, genrankGetSettled, GenRankError, toErrorResponse } from "@/lib/genrank.js";
-import { buildRegional } from "@/lib/analyze.js";
+import { buildRegional, buildRegionCatalog } from "@/lib/analyze.js";
 import { getSeed } from "@/lib/seed.js";
 
 export const dynamic = "force-dynamic";
@@ -147,15 +147,21 @@ export async function GET(_request, { params }) {
     curated,
     regions,
     resultsByRegion,
+    catalog: buildRegionCatalog(questionsMeta, categoryKey),
   });
   payload.partial = failedKeys;
 
-  const maxAge = failedKeys.length ? 900 : CACHE_SECONDS;
+  const hasPartial = failedKeys.length > 0;
   return NextResponse.json(payload, {
     headers: {
-      "Cache-Control": `public, s-maxage=${maxAge}, stale-while-revalidate=${CACHE_STALE_SECONDS}`,
+      // Only a complete 6-region answer is cached at the edge. A partial one stays
+      // uncached so the next request retries the missing region.
+      "Cache-Control": hasPartial
+        ? "no-store"
+        : `public, s-maxage=${CACHE_SECONDS}, stale-while-revalidate=${CACHE_STALE_SECONDS}`,
       "X-Data-Source": "genrank-api-v2",
       "X-Cache": settled.cache,
+      "X-GenRank-Partial": hasPartial ? "1" : "0",
     },
   });
 }

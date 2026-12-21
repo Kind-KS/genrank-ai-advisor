@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import {
   GENRANK_URL,
   MODEL_COLORS,
@@ -9,6 +10,15 @@ import {
   SERVICE_TAGLINE,
 } from "@/lib/config.js";
 import { deltaClass, deltaLabel, eulReul, fmtInt, fmtPct, fmtRankWeek, fmtScore } from "@/lib/format.js";
+import { KOREA_MAP } from "@/lib/korea-map.js";
+import {
+  HEAT_INACTIVE_COLOR,
+  HEAT_METRICS,
+  getHeatMetric,
+  heatColor,
+  heatLegend,
+  heatLevel,
+} from "@/lib/heatmap.js";
 
 const REPORT_TAGS = {
   ranking: "주간 순위",
@@ -834,7 +844,209 @@ export function QuestionSection({
   );
 }
 
-// ── 6. 지역별 차이 ──────────────────────────────────────────────────────────
+// ── 6. 지역별 차이 — 대한민국 지도 히트맵 ────────────────────────────────────
+
+function RegionHeatTooltip({ item, metric, scale }) {
+  const { region, heat } = item;
+  if (!heat) {
+    return (
+      <div className="map-tooltip-body">
+        <b>{region.name}</b>
+        <p>{item.note || "이 지역 자료를 불러오지 못했습니다."}</p>
+      </div>
+    );
+  }
+  const value = metric.value(item);
+  const level = heatLevel(value, scale);
+  const top = heat.topBrand;
+  const agree = heat.agreement;
+  const agreePct =
+    agree && agree.ratio !== null ? `${Math.round(agree.ratio * 100)}%` : "-";
+
+  return (
+    <div className="map-tooltip-body">
+      <div className="tt-head">
+        <b>{region.name}</b>
+        <span className="tt-value" style={{ background: heatColor(level) }}>
+          {value === null ? "-" : metric.format(value)}
+        </span>
+      </div>
+      <p className="tt-metric">{metric.label}</p>
+      {top ? (
+        <p className="tt-brand">
+          4주 최다 언급 · <b>{top.name}</b> {top.mentions}회/{top.trials}회 답변
+        </p>
+      ) : null}
+      <ul className="tt-list">
+        <li>
+          AI 첫 추천 일치도 {agreePct}
+          {agree?.leaderName
+            ? ` (${agree.leaderName}, AI ${agree.leaderModels}/${agree.modelsWithEntities}곳)`
+            : agree
+              ? ` (${agree.branches}갈래로 갈림)`
+              : ""}
+        </li>
+        <li>
+          4주 언급 총 {heat.totalMentions}회 · 브랜드 {heat.distinctBrands}곳
+        </li>
+      </ul>
+      <p className="tt-hint">클릭하면 AI 6곳별 추천을 봅니다</p>
+    </div>
+  );
+}
+
+function RegionHeatMap({
+  regions,
+  metric,
+  scale,
+  selectedSlug,
+  hoverSlug,
+  onHover,
+  onSelectRegion,
+}) {
+  const regionByMapId = new Map(
+    regions.map((item) => [item.region.mapId || item.region.slug, item])
+  );
+  const pointItems = regions.filter(
+    (item) => item.region.mapKind === "point" && KOREA_MAP.regionPoints[item.region.mapId]
+  );
+  const isShapeRegion = (province) => {
+    const item = regionByMapId.get(province.id);
+    return Boolean(item && item.region.mapKind !== "point");
+  };
+
+  const bindRegion = (item) => {
+    const slug = item.region.slug;
+    const isSelected = slug === selectedSlug;
+    const isHover = slug === hoverSlug;
+    const value = metric.value(item);
+    const label = value === null ? "-" : metric.format(value);
+    return {
+      label,
+      level: heatLevel(value, scale),
+      ariaLabel: `${item.region.name} — ${metric.label} ${label}${
+        item.heat?.topBrand ? `, 4주 최다 언급 ${item.heat.topBrand.name} ${item.heat.topBrand.mentions}회` : ""
+      }`,
+      className: `region-hit${isSelected ? " is-selected" : ""}${isHover ? " is-hover" : ""}`,
+      isSelected,
+      handlers: {
+        role: "button",
+        tabIndex: 0,
+        "aria-pressed": isSelected,
+        "data-region": slug,
+        onClick: () => onSelectRegion(slug),
+        onKeyDown: (event) => {
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            onSelectRegion(slug);
+          }
+        },
+        onMouseEnter: () => onHover(slug),
+        onMouseLeave: () => onHover(null),
+        onFocus: () => onHover(slug),
+        onBlur: () => onHover(null),
+      },
+    };
+  };
+
+  return (
+    <svg
+      className="kr-map"
+      viewBox={KOREA_MAP.viewBox}
+      role="img"
+      aria-label="대한민국 시도 지도에 지역별 AI 추천 히트맵을 표시했습니다. 색이 짙을수록 값이 큽니다."
+    >
+      {/* 이 화면에서 불러오지 않은 시도 — Cool Gray */}
+      {KOREA_MAP.provinces.map((province) =>
+        isShapeRegion(province) ? null : (
+          <path
+            key={`base-${province.id}`}
+            d={province.d}
+            className="province-shape"
+            fillRule="evenodd"
+            data-province={province.id}
+          >
+            <title>{province.name} · 이 화면에서 불러오지 않은 지역</title>
+          </path>
+        )
+      )}
+
+      {/* 회색 지역 이름 */}
+      {KOREA_MAP.provinces.map((province) =>
+        isShapeRegion(province) ? null : (
+          <text
+            key={`label-${province.id}`}
+            x={province.label[0]}
+            y={province.label[1]}
+            className="province-label"
+            textAnchor="middle"
+            aria-hidden="true"
+          >
+            {province.shortName}
+          </text>
+        )
+      )}
+
+      {/* 이 화면에서 불러온 광역시·도 — 히트맵 */}
+      {KOREA_MAP.provinces.map((province) => {
+        if (!isShapeRegion(province)) return null;
+        const item = regionByMapId.get(province.id);
+        const bound = bindRegion(item);
+        return (
+          <g key={province.id} className={bound.className} aria-label={bound.ariaLabel} {...bound.handlers}>
+            <path
+              d={province.d}
+              className="region-shape"
+              fillRule="evenodd"
+              style={{ fill: heatColor(bound.level) }}
+            />
+            <text
+              x={province.label[0]}
+              y={province.label[1]}
+              className="region-label-name"
+              textAnchor="middle"
+              aria-hidden="true"
+            >
+              {province.shortName}
+            </text>
+            <text
+              x={province.label[0]}
+              y={province.label[1] + 18}
+              className="region-label-value"
+              textAnchor="middle"
+              aria-hidden="true"
+            >
+              {bound.label}
+            </text>
+          </g>
+        );
+      })}
+
+      {/* 수원시 — 경기도 안의 시군구 측정 지역이라 점으로 표시 */}
+      {pointItems.map((item) => {
+        const point = KOREA_MAP.regionPoints[item.region.mapId];
+        const bound = bindRegion(item);
+        return (
+          <g key={item.region.slug} className={bound.className} aria-label={bound.ariaLabel} {...bound.handlers}>
+            <circle
+              cx={point.x}
+              cy={point.y}
+              r="13"
+              className="region-shape region-dot"
+              style={{ fill: heatColor(bound.level) }}
+            />
+            <text x={point.label[0]} y={point.label[1]} className="region-label-name" aria-hidden="true">
+              {item.region.shortName}
+            </text>
+            <text x={point.label[0]} y={point.label[1] + 18} className="region-label-value" aria-hidden="true">
+              {bound.label}
+            </text>
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
 
 export function RegionalSection({
   data,
@@ -845,8 +1057,34 @@ export function RegionalSection({
   onSelectRegion,
   onRetry,
 }) {
+  const [metricId, setMetricId] = useState(HEAT_METRICS[0].id);
+  const [hoverSlug, setHoverSlug] = useState(null);
+
   const regions = regionalData?.regions || [];
   const selected = regions.find((item) => item.region.slug === regionSlug) || regions[0] || null;
+  const metric = getHeatMetric(metricId);
+  const { scale, steps } = heatLegend(metric, regions);
+  const valuedCount = regions.filter((item) => metric.value(item) !== null).length;
+
+  const hoverItem = regions.find((item) => item.region.slug === hoverSlug) || null;
+  let hoverAnchor = null;
+  if (hoverItem) {
+    const mapId = hoverItem.region.mapId || hoverItem.region.slug;
+    if (hoverItem.region.mapKind === "point") {
+      const point = KOREA_MAP.regionPoints[mapId];
+      hoverAnchor = point ? { x: point.x, y: point.y } : null;
+    } else {
+      const province = KOREA_MAP.provinces.find((prov) => prov.id === mapId);
+      hoverAnchor = province ? { x: province.label[0], y: province.label[1] } : null;
+    }
+  }
+  const tooltipLeft = hoverAnchor
+    ? Math.min(0.72, Math.max(0.28, hoverAnchor.x / KOREA_MAP.width))
+    : 0.5;
+  const tooltipTop = hoverAnchor ? hoverAnchor.y / KOREA_MAP.height : 0.5;
+  const tooltipBelow = hoverAnchor ? tooltipTop < 0.22 : false;
+
+  const catalog = regionalData?.catalog || null;
 
   return (
     <section className="section" id="regional">
@@ -854,8 +1092,9 @@ export function RegionalSection({
         <p className="eyebrow">지역별 차이</p>
         <h2>같은 카페·치과라도 지역마다 AI 추천이 다릅니다</h2>
         <p className="section-sub">
-          GenRank.com은 {data.category.name}를 전국 질문과 별도로 지역 질문(부산·대구·대전·인천·제주·수원)으로
-          측정합니다. 지역을 고르면 그 지역에서 AI 6곳이 꼽은 곳을 볼 수 있습니다.
+          GenRank.com은 {data.category.name}를 전국 질문과 별도로 지역 질문으로 측정합니다. 지도에서
+          지역을 고르면 그 지역의 AI 6곳별 첫 추천 브랜드와 인용 출처가 바로 바뀝니다. 지도의 색은
+          고른 지표에 따라 지역별 수치를 나타냅니다.
         </p>
       </div>
 
@@ -906,59 +1145,163 @@ export function RegionalSection({
             ))}
           </div>
 
-          <div className="region-overview-grid">
-            {regions.map((item) => (
-              <button
-                key={item.region.slug}
-                type="button"
-                className="region-card"
-                aria-pressed={selected?.region.slug === item.region.slug}
-                onClick={() => onSelectRegion(item.region.slug)}
-              >
-                <span className="region-card-name">{item.region.name}</span>
-                {item.available ? (
-                  <>
-                    <span className="region-card-big">
-                      {item.coverage.distinctFirstPicks}갈래
-                    </span>
-                    <span className="region-card-small">
-                      AI {item.coverage.modelsWithEntities}곳의 첫 추천
-                    </span>
-                  </>
-                ) : (
-                  <span className="region-card-small">불러오지 못함</span>
-                )}
-              </button>
-            ))}
-          </div>
-
-          {selected ? (
-            selected.available ? (
-              <div className="card region-detail">
-                <div className="q-head">
-                  <p className="eyebrow">
-                    지역 질문 · 측정 주 {selected.question?.weekStart} · 방법론{" "}
-                    {selected.question?.methodologyVersion}
+          <div className="region-layout">
+            <div className="card region-map-card">
+              <div className="region-map-head">
+                <div>
+                  <h3>대한민국 지역 히트맵</h3>
+                  <p className="map-week">
+                    측정 주 {regionalData.weekStart || "-"} · 지역 질문 {regions.length}곳
                   </p>
-                  <h3>{selected.question?.text}</h3>
-                  <p className="q-note">{selected.note}</p>
                 </div>
-                <div className="answer-grid">
-                  {selected.models.map((model) => (
-                    <AnswerCard key={model.modelId} model={model} />
-                  ))}
-                </div>
-                <p className="table-note" style={{ marginTop: 12 }}>
-                  지역 질문에는 전국 질문과 별도의 지역 브랜드가 나오며, AI 6곳 패널은 전국과 같습니다.
-                  지역 질문의 순위·답변은 GenRank.com 지역 인덱스에서 그대로 가져왔습니다.
+              </div>
+
+              <div className="metric-toggle" role="group" aria-label="히트맵 지표 선택">
+                {HEAT_METRICS.map((option) => (
+                  <button
+                    key={option.id}
+                    type="button"
+                    aria-pressed={option.id === metric.id}
+                    onClick={() => setMetricId(option.id)}
+                  >
+                    {option.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="map-frame">
+                <RegionHeatMap
+                  regions={regions}
+                  metric={metric}
+                  scale={scale}
+                  selectedSlug={selected?.region.slug || null}
+                  hoverSlug={hoverSlug}
+                  onHover={setHoverSlug}
+                  onSelectRegion={onSelectRegion}
+                />
+                {hoverItem && hoverAnchor ? (
+                  <div
+                    className={`map-tooltip ${tooltipBelow ? "is-below" : ""}`}
+                    role="status"
+                    style={{ left: `${(tooltipLeft * 100).toFixed(1)}%`, top: `${(tooltipTop * 100).toFixed(1)}%` }}
+                  >
+                    <RegionHeatTooltip item={hoverItem} metric={metric} scale={scale} />
+                  </div>
+                ) : null}
+              </div>
+
+              <div className="map-legend" aria-label={`${metric.label} 색상 범례`}>
+                {steps.map((step) => (
+                  <span className="legend-step" key={step.level}>
+                    <i style={{ background: step.color }} />
+                    {step.label}
+                  </span>
+                ))}
+                <span className="legend-step legend-inactive">
+                  <i style={{ background: HEAT_INACTIVE_COLOR }} />
+                  이 화면에서 불러오지 않은 지역
+                </span>
+              </div>
+              <p className="map-help">
+                {metric.help} 색이 짙을수록 값이 큽니다.
+                {scale && !scale.single
+                  ? ` 이 화면의 ${valuedCount}개 지역 값 범위 ${metric.format(scale.min)}~${metric.format(scale.max)}를 4단계로 나눴습니다.`
+                  : ""}
+              </p>
+              {catalog ? (
+                <p className="map-note">
+                  GenRank API v2는 광역 {catalog.sido}곳·시군구 {catalog.sigungu}곳의 지역을
+                  제공합니다. 이 카테고리는 그중 {catalog.published}곳(광역 {catalog.publishedSido}·시군구{" "}
+                  {catalog.publishedSigungu})에서 지역 질문이 공개되어 있고, 이 화면은 호출 한도와 응답
+                  속도를 지키려고 {regions.length}곳만 불러와 6시간 동안 캐시합니다.
                 </p>
-              </div>
-            ) : (
-              <div className="card">
-                <p className="empty-text">{selected.note || "이 지역 자료를 불러오지 못했습니다."}</p>
-              </div>
-            )
-          ) : null}
+              ) : null}
+              <p className="map-note">
+                지도 경계는{" "}
+                <a href={KOREA_MAP.attributionUrl} target="_blank" rel="noreferrer noopener">
+                  Natural Earth
+                </a>{" "}
+                1:10m 시도 경계(퍼블릭 도메인)를 단순화해 직접 그렸습니다. 울릉도·독도·백령도 등 먼
+                섬은 생략했습니다.
+              </p>
+            </div>
+
+            {selected ? (
+              selected.available ? (
+                <div className="card region-detail" data-region={selected.region.slug}>
+                  <div className="region-detail-head">
+                    <p className="eyebrow">
+                      선택한 지역 · {selected.region.level === "sido" ? "광역시·도" : "시군구"} · 측정 주{" "}
+                      {selected.question?.weekStart}
+                    </p>
+                    <h3 className="region-detail-name">{selected.region.name}</h3>
+                    <p className="q-note">{selected.note}</p>
+                  </div>
+
+                  <div className="region-stat-row">
+                    <div className="region-stat">
+                      <span className="region-stat-label">4주 최다 언급 브랜드</span>
+                      <b className="region-stat-big">{selected.heat?.topBrand?.name || "-"}</b>
+                      <span className="region-stat-sub">
+                        {selected.heat?.topBrand
+                          ? `${selected.heat.topBrand.mentions}회 / ${selected.heat.topBrand.trials}회 답변 · AI ${selected.heat.topBrand.models}곳`
+                          : "-"}
+                      </span>
+                    </div>
+                    <div className="region-stat">
+                      <span className="region-stat-label">AI 첫 추천 일치도</span>
+                      <b className="region-stat-big">
+                        {selected.heat?.agreement?.ratio !== null &&
+                        selected.heat?.agreement?.ratio !== undefined
+                          ? `${Math.round(selected.heat.agreement.ratio * 100)}%`
+                          : "-"}
+                      </b>
+                      <span className="region-stat-sub">
+                        {selected.heat?.agreement?.leaderName
+                          ? `${selected.heat.agreement.leaderName} · AI ${selected.heat.agreement.leaderModels}/${selected.heat.agreement.modelsWithEntities}곳`
+                          : `첫 추천 ${selected.heat?.agreement?.branches ?? "-"}갈래로 갈림`}
+                      </span>
+                    </div>
+                    <div className="region-stat">
+                      <span className="region-stat-label">4주 브랜드 언급 총횟수</span>
+                      <b className="region-stat-big">
+                        {selected.heat ? `${selected.heat.totalMentions}회` : "-"}
+                      </b>
+                      <span className="region-stat-sub">
+                        {selected.heat
+                          ? `브랜드 ${selected.heat.distinctBrands}곳이 불림 · 24회 답변 합산`
+                          : "-"}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="q-head">
+                    <p className="eyebrow">
+                      지역 질문 · 방법론 {selected.question?.methodologyVersion}
+                    </p>
+                    <p className="region-question">{selected.question?.text}</p>
+                  </div>
+
+                  <div className="answer-grid region-answer-grid">
+                    {selected.models.map((model) => (
+                      <AnswerCard key={model.modelId} model={model} />
+                    ))}
+                  </div>
+                  <p className="table-note" style={{ marginTop: 12 }}>
+                    지역 질문에는 전국 질문과 별도의 지역 브랜드가 나오며, AI 6곳 패널은 전국과
+                    같습니다. 답변과 인용 도메인은 GenRank.com 지역 인덱스에서 그대로 가져왔고, 4주
+                    언급 횟수는 AI 6곳 × 4주 = 24회 답변에서 센 값입니다.
+                  </p>
+                </div>
+              ) : (
+                <div className="card region-detail">
+                  <p className="empty-text">
+                    {selected.note || "이 지역 자료를 불러오지 못했습니다."}
+                  </p>
+                </div>
+              )
+            ) : null}
+          </div>
         </>
       ) : null}
     </section>
@@ -1018,6 +1361,15 @@ export function SiteFooter({ weekStart, methodologyVersion }) {
             참고했습니다. 색상 팔레트는 단국대학교 디자인 표준 편람 Basic System 103(전용색상,
             Pantone 661 C 중심)을 CSS 변수로 옮겼습니다. 단국대학교 로고·캐릭터 등 공식 자산은
             사용하지 않았습니다.
+          </p>
+          <p>
+            <b>지도 경계</b>
+            지역 히트맵의 대한민국 시도 경계는 Natural Earth 1:10m Admin 1 – States,
+            Provinces(퍼블릭 도메인)를 단순화해 직접 그렸습니다. 울릉도·독도·백령도 등 먼 섬은
+            생략했습니다.{" "}
+            <a href={KOREA_MAP.attributionUrl} target="_blank" rel="noreferrer noopener">
+              naturalearthdata.com
+            </a>
           </p>
           <p>
             <b>오픈소스</b>

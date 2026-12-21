@@ -91,12 +91,18 @@ export async function GET(_request, { params }) {
   });
 
   const weekStart = payload.week.weekStart || "unknown";
+  const hasPartial = partial.length > 0;
   return NextResponse.json(payload, {
     headers: {
-      "Cache-Control": `public, s-maxage=${CACHE_SECONDS}, stale-while-revalidate=${CACHE_STALE_SECONDS}`,
+      // A partial result (an optional upstream part failed) must not stay in the CDN for
+      // hours: leave it uncached so the next request can pick up the missing part.
+      "Cache-Control": hasPartial
+        ? "no-store"
+        : `public, s-maxage=${CACHE_SECONDS}, stale-while-revalidate=${CACHE_STALE_SECONDS}`,
       "X-Data-Source": "genrank-api-v2",
       "X-Cache": cache,
       "X-GenRank-Week": weekStart,
+      "X-GenRank-Partial": hasPartial ? "1" : "0",
     },
   });
 }

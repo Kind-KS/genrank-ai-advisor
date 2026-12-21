@@ -17,6 +17,7 @@ import {
   buildInsight,
   buildQuestionResult,
   buildRegional,
+  buildRegionCatalog,
 } from "../lib/analyze.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -115,6 +116,7 @@ for (const cat of CURATED_CATEGORIES) {
       curated: cat,
       regions,
       resultsByRegion,
+      catalog: buildRegionCatalog(regionsMeta, cat.key),
     });
   }
 }

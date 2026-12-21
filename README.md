@@ -23,7 +23,7 @@ GenRank.com은 AI 6곳(GPT-6 Luna, Naver AI Briefing, Claude Haiku 5.5, Gemini 3
 | **AI 6곳별 추천 차이** | `GET /categories/{key}/matrix`, `GET /questions/{slug}/results` | AI마다 최다 언급 브랜드와 언급 비율(언급/답변)을 비교합니다. 카테고리 1위와 다른 곳을 가장 자주 부른 AI에는 `다른 선택` 배지를 달고, 히트맵에서 브랜드 × AI 언급 비율을 보여 줍니다. 질문을 고르면 AI 6곳이 그 질문에서 첫 번째로 꼽은 브랜드와 인용 도메인, 4주 중 언급 횟수를 따로 봅니다. |
 | **인용 출처 성향** | `GET /categories/{key}/citations` | AI별 답변 인용률(`cited_answers/answers`), 출처 유형 구성(포털·소셜·커뮤니티·디렉터리·쇼핑·언론·참고자료·공공·기타), AI별 상위 인용 도메인, 카테고리 상위 인용 도메인을 보여 줍니다. 같은 질문에서 AI 답이 갈리는 이유가 어떤 출처에 기댔는지로 드러납니다. |
 | **4주 순위 변동** | `GET /categories/{key}/rankings`, `GET /categories/{key}/history` | 주간 1위와 전주 순위 변화, 4주(2026-11-29~2026-12-20) 사이 가장 많이 오른·내린 브랜드, 상위 10개 브랜드의 4주 순위 추이(스파크라인)와 4주 변화 계단을 보여 줍니다. |
-| **한국 지역별 차이** | `GET /regions`, `GET /questions/{leaf}--{region}/results` | 카페·베이커리와 치과는 GenRank.com이 전국 질문과 별도로 지역 질문을 측정합니다. 부산·대구·대전·인천·제주·수원 6개 지역을 골라 AI 6곳이 각 지역에서 꼽은 첫 추천과 인용 도메인을 비교합니다. |
+| **한국 지역별 차이 — 지도 히트맵** | `GET /regions`, `GET /questions/{leaf}--{region}/results` | 카페·베이커리와 치과는 GenRank.com이 전국 질문과 별도로 지역 질문을 측정합니다. 대한민국 시도 지도 위에 부산·대구·대전·인천·제주·수원 6개 지역을 히트맵으로 칠하고, 지표를 `1위 브랜드 언급 횟수`(4주 최다 언급 브랜드의 총 언급 횟수) · `AI 첫 추천 일치도`(%) · `4주 언급 총횟수`로 바꿔 봅니다. 지도에서 지역을 클릭하면 그 지역의 AI 6곳별 첫 추천과 인용 도메인으로 상세 패널이 바로 바뀝니다. |
 
 측정 주, 방법론 버전(`methodology_version`), `출처: GenRank.com`을 화면 곳곳에 적습니다. 화면의 숫자와 순위는 GenRank API 응답 값을 그대로 쓰며, 점수를 다시 매기거나 가공한 순위를 GenRank.com의 결과인 것처럼 보여 주지 않습니다.
 
@@ -46,7 +46,7 @@ GenRank.com은 AI 6곳(GPT-6 Luna, Naver AI Briefing, Claude Haiku 5.5, Gemini 3
 브라우저 (React 19 클라이언트 컴포넌트)
    ├─ GET /api/insight/[category]   → 판독 요약·AI 6곳 차이·인용 출처·4주 흐름
    ├─ GET /api/question/[slug]      → 질문 하나의 AI 6곳 답변 비교
-   ├─ GET /api/regional/[category]  → 지역 6곳 × AI 6곳 추천 비교 (카페·치과)
+   ├─ GET /api/regional/[category]  → 지역 6곳 × AI 6곳 추천 비교 + 지도 히트맵 수치 (카페·치과)
    └─ GET /api/health               → 배포·환경변수 확인
                     │  (서버 사이드에서만 호출 · API 키는 브라우저에 내려가지 않음)
                     ▼
@@ -64,9 +64,9 @@ GenRank API v2는 CORS 헤더를 보내지 않으므로 브라우저에서 직�
 
 | 자사 라우트 | 부르는 GenRank API v2 | 비고 |
 | --- | --- | --- |
-| `GET /api/insight/[category]` | `/categories/{key}/rankings?limit=50`<br>`/categories/{key}/matrix?limit=15`<br>`/categories/{key}/history?weeks=8&top=15`<br>`/categories/{key}/citations?limit=20&urls=3`<br>`/categories/{key}/questions?limit=100`<br>지역 카테고리는 `/regions` 추가 | 병렬 호출. `rankings`와 `matrix`만 필수로 두고 나머지는 실패 시 `partial`에 이름을 남긴 채 나머지로 판독을 이어 갑니다. |
+| `GET /api/insight/[category]` | `/categories/{key}/rankings?limit=50`<br>`/categories/{key}/matrix?limit=15`<br>`/categories/{key}/history?weeks=8&top=15`<br>`/categories/{key}/citations?limit=20&urls=3`<br>`/categories/{key}/questions?limit=100`<br>지역 카테고리는 `/regions` 추가 | 병렬 호출. `rankings`와 `matrix`만 필수로 두고 나머지는 실패 시 `partial`에 이름을 남긴 채 나머지로 판독을 이어 갑니다. `partial`이 비어 있지 않으면 `Cache-Control: no-store`로 내려 엣지에 캐시하지 않습니다. |
 | `GET /api/question/[slug]` | `/questions/{slug}/results` | 상위 5개 브랜드, 인용 도메인, 4주 언급 셀, 답변 일부(240자)만 추려 반환합니다. |
-| `GET /api/regional/[category]` | `/regions`<br>`/questions/{key}--{region}/results?region_id=...` (6개 지역) | `/regions`에서 `leaves.published=true`인 지역만 부릅니다. |
+| `GET /api/regional/[category]` | `/regions`<br>`/questions/{key}--{region}/results?region_id=...` (6개 지역) | `/regions`에서 `leaves.published=true`인 지역만 부르고, 같은 응답으로 지역 커버리지(`catalog`: 전체 84곳 = 광역 17·시군구 67, 카테고리 공개 75곳·치과 73곳)를 함께 계산합니다. 각 지역 응답의 `cells_4w`(4주 언급 셀)에서 AI 6곳 패널의 언급 횟수를 뽑아 히트맵 수치(`heat`: `agreement`·`topBrand`·`totalMentions`)를 만듭니다. 일부 지역만 성공하면 `partial`과 함께 `Cache-Control: no-store`를 보냅니다. |
 | `GET /api/health` | 없음 | `apiKeyConfigured`만 불리언으로 알려 줍니다. |
 
 ### 캐싱과 호출 한도 관리
@@ -74,6 +74,7 @@ GenRank API v2는 CORS 헤더를 보내지 않으므로 브라우저에서 직�
 - **서버 메모리 캐시**: 같은 인스턴스에서 같은 GenRank 경로·파라미터를 10분 동안 재사용합니다(`lib/genrank.js`).
 - **엣지 캐시**: `/api/insight`, `/api/question`, `/api/regional` 응답에
   `Cache-Control: public, s-maxage=21600, stale-while-revalidate=86400`(6시간)을 붙여 Vercel Edge가 카테고리·질문·지역별 응답을 재사용합니다. GenRank 한국어 인덱스는 일요일에 한 번 바뀌므로 6시간 캐시는 최신성을 해치지 않습니다.
+- **부분 실패 응답은 캐시하지 않음**: `partial`이 있는 응답(insight·regional 모두)은 `Cache-Control: no-store`로 내려 다음 요청이 빠진 부분을 바로 다시 시도합니다. 완전한 응답만 6시간 엣지 캐시를 탑니다.
 - **한도**: 대회 참가 키 한도는 분당 30건·하루 1,000건·한 달 10,000건입니다(2026-12-21 확인, 2027-01-19까지). 화면 한 번(은행·뱅킹 기준)은 GenRank 호출 6건(판독 5 + 첫 질문 1)입니다. 지역 카테고리는 지역 요약까지 최대 13건입니다. 엣지 캐시가 켜진 뒤에는 같은 카테고리를 다시 열어도 GenRank 호출이 늘지 않습니다.
 - **오류 처리**: 429·5xx·시간 초과가 나면 `npm run build:seed`로 만들어 둔 2026-12-21 파생 스냅샷(`data/seed.json`, 6개 카테고리만)을 `저장 스냅샷을 보여 주고 있습니다` 배너와 `다시 시도` 버튼과 함께 보여 줍니다. 키가 없거나 인증에 실패하면 스냅샷으로 숨기지 않고 오류 화면과 오류 코드를 보여 줍니다.
 - **빈 결과·느린 응답**: 로딩 스켈레톤, 질문·지역별 오류 카드, 상류 응답 9초 제한(`AbortSignal.timeout`), AI 답변이 비었거나 브랜드를 꼽지 못한 경우의 안내 문구를 넣었습니다.
@@ -82,6 +83,8 @@ GenRank API v2는 CORS 헤더를 보내지 않으므로 브라우저에서 직�
 
 - **카테고리 6개**: 은행 및 뱅킹(`services-financial-banks`), 신용카드(`services-financial-creditcards`), 보험(`services-financial-insurance`), 외식 프랜차이즈(`services-restaurant-brands`), 카페 및 베이커리(`places-cafes`), 치과(`services-health-dental`).
 - **지역 6개**(카페·치과): 부산광역시, 대구광역시, 대전광역시, 인천광역시, 제주특별자치도, 수원시.
+- **지도**: `lib/korea-map.js`의 대한민국 17개 시도 경계 SVG(Natural Earth 1:10m Admin 1 – States, Provinces 퍼블릭 도메인을 단순화, 울릉도·독도·백령도 등 먼 섬 생략). 불러온 5개 광역시·도는 시도 경계를, 수원시는 경기도 안의 점으로 표시합니다. 색이 칠해지지 않은 회색 시도는 이 화면에서 불러오지 않은 지역입니다.
+- **지역 커버리지**: GenRank API v2 `/regions`는 2026-12-21 기준 광역 17곳·시군구 67곳(총 84곳)을 제공하고, 그중 카페·베이커리는 75곳, 치과는 73곳에서 지역 질문이 공개되어 있습니다. 분당 30건·하루 1,000건 호출 한도를 지키려고 이 서비스는 6곳만 6시간 캐시로 불러오고, 나머지는 지도에서 회색으로 둡니다.
 - 은행·신용카드·보험·외식 프랜차이즈는 GenRank.com에 지역 질문이 없어 지역 구간에서 그 사실을 안내합니다.
 
 ### 저장소에 무엇을 두나
@@ -99,7 +102,7 @@ GenRank API v2는 CORS 헤더를 보내지 않으므로 브라우저에서 직�
 3. **인용 출처** — AI별 출처 유형 구성 막대와 상위 인용 도메인 카드 6장, 출처 유형 안내, 카테고리 상위 인용 도메인 표.
 4. **4주 흐름** — 4주 상승·하락 스포트라이트, 주간 순위 상위 10 표(점수, 전주 대비, 4주 변화, 4주 추이 스파크라인).
 5. **질문 하나씩 보기** — GenRank.com이 실제로 물은 질문 4개 중 하나를 고르면 AI 6곳의 첫 추천 3곳, 인용 도메인, 4주 중 언급 횟수, 답변 일부, 질문별 4주 최다 언급 브랜드를 보여 줍니다.
-6. **지역별 차이** — 카페·베이커리와 치과에서 부산·대구·대전·인천·제주·수원 6개 지역 카드와 선택 지역의 AI 6곳 추천을 보여 줍니다.
+6. **지역별 차이 — 대한민국 지도 히트맵** — 카페·베이커리와 치과에서 대한민국 시도 지도 위에 부산·대구·대전·인천·제주(시도 경계)·수원(경기도 안 점) 6개 지역을 히트맵으로 칠합니다. 지표 토글로 `1위 브랜드 언급 횟수` → `AI 첫 추천 일치도` → `4주 언급 총횟수`를 바꾸고, 4단계 색 범례(단국대 Basic System 103 블루 `#B9D9EB → #69B3E7 → #0072CE → #003594`, 미수집 Cool Gray `#E5E7EB`)와 지역별 수치 라벨·호버 툴팁을 보여 줍니다. 지도의 지역을 클릭(탭)하면 데스크톱에서는 오른쪽, 모바일에서는 지도 아래 상세 패널이 그 지역의 AI 6곳별 첫 추천·인용 도메인으로 바뀝니다.
 
 화면 구성·타이포·여백은 Toss Design System 시각 원칙을 참고했고, 색상 변수는 단국대학교 디자인 표준 편람 `Basic System 103` 전용색상(Pantone 661 C `#003594` 중심, 보조 블루·그린 `#78BE20`·레드 `#DA291C`·앰버 `#F2A900`·골드 `#B4975A`·쿨그레이)을 씁니다.
 
@@ -130,7 +133,7 @@ npm start            # http://localhost:3000
 테스트:
 
 ```bash
-npm test             # 분석 로직 단위 테스트 9개 (Node 내장 테스트 러너)
+npm test             # 분석 로직 단위 테스트 12개 (Node 내장 테스트 러너)
 # 선택: 서버를 띄운 상태에서 브라우저 동작 점검 (Playwright 필요)
 python3 tests/ui_verify.py http://127.0.0.1:3000
 ```
@@ -176,14 +179,17 @@ components/
   AdvisorApp.jsx          # 클라이언트 상태·데이터 호출·로딩/오류 처리
   InsightSections.jsx     # 판독 요약·AI 차이·인용·4주 흐름·질문·지역·푸터
 lib/
-  config.js               # 큐레이션 카테고리·지역, AI 패널 순서, 출처 유형 한글명
+  config.js               # 큐레이션 카테고리·지역(지도 매핑 mapId 포함), AI 패널 순서, 출처 유형 한글명
   genrank.js              # GenRank API v2 서버 클라이언트(메모리 캐시·오류 변환)
-  analyze.js              # 순수 분석 함수(합의·언급 비율·인용 성향·4주 변동·지역)
+  analyze.js              # 순수 분석 함수(합의·언급 비율·인용 성향·4주 변동·지역 히트맵 수치)
+  heatmap.js              # 지역 히트맵 지표 3종·4단계 색 스케일·범례 계산
+  korea-map.js            # 대한민국 17개 시도 SVG 경로(Natural Earth 단순화)·수원시 점 좌표
   format.js, seed.js
 data/
   seed.json               # API 오류 전용 파생 스냅샷(6개 카테고리, 2026-12-21)
 scripts/
   build-seed.mjs          # 원본 스냅샷 → data/seed.json 생성
+  build-korea-map.py      # Natural Earth GeoJSON → lib/korea-map.js 생성
 tests/
   analyze.test.mjs        # npm test
   ui_verify.py            # Playwright 화면·흐름 점검(선택)
@@ -197,11 +203,11 @@ README.md
 
 | 심사 항목 | 이 서비스에서 확인되는 것 |
 | --- | --- |
-| 데이터 활용 (25) | 핵심 결과가 `/api/insight`·`/api/question`·`/api/regional`에서 GenRank API를 직접 호출해 나옵니다. 순위 변화·AI 서비스별 차이·지역·출처 네 갈래를 모두 씁니다. 측정 주(2026-12-20), 방법론 버전(7.2), `출처: GenRank.com`을 화면에 적습니다. |
+| 데이터 활용 (25) | 핵심 결과가 `/api/insight`·`/api/question`·`/api/regional`에서 GenRank API를 직접 호출해 나옵니다. 순위 변화·AI 서비스별 차이·지역(지도 히트맵)·출처 네 갈래를 모두 씁니다. 측정 주(2026-12-20), 방법론 버전(7.2), `출처: GenRank.com`을 화면에 적습니다. |
 | 문제와 사용자 (20) | README 첫 문단과 첫 화면이 대상·상황·얻는 것을 말합니다. 측정 주가 바뀌면 값이 갱신되어 다시 열 이유가 보입니다. |
-| 완성도 (25) | 로컬 프로덕션 빌드(`npm run build && npm start`)에서 로그인 없이 처음부터 끝까지 동작하도록 만들었고, Playwright 점검 34/34를 통과했습니다. 로딩·빈 결과·질문/지역 오류·API 한도 오류·키 미설정을 각각 안내합니다. 모바일 390px에서 가로 넘침이 없습니다. |
-| 독창성 (20) | 순위표 재출력이나 검색창이 아니라, "AI 6곳이 왜 갈렸는가"를 언급 비율·인용 출처 유형·4주 변동·지역 질문을 엮어 판독문으로 보여 줍니다. |
-| 기술 품질 (10) | 순수 분석 로직(`lib/analyze.js`)과 서버 클라이언트(`lib/genrank.js`)를 분리했고 단위 테스트 9개가 있습니다. 서버 메모리 캐시 + 엣지 캐시로 호출 한도 안에 머무르며, 키는 환경변수로만 읽습니다. |
+| 완성도 (25) | 로컬 프로덕션 빌드(`npm run build && npm start`)와 실서버에서 로그인 없이 처음부터 끝까지 동작하도록 만들었고, Playwright 점검 61/61을 통과했습니다. 로딩·빈 결과·질문/지역 오류·API 한도 오류·키 미설정을 각각 안내합니다. 모바일 390px에서 가로 넘침이 없고 지역 지도는 지도 상단·상세 하단으로 쌓입니다. |
+| 독창성 (20) | 순위표 재출력이나 검색창이 아니라, "AI 6곳이 왜 갈렸는가"를 언급 비율·인용 출처 유형·4주 변동·지역 지도 히트맵을 엮어 판독문으로 보여 줍니다. |
+| 기술 품질 (10) | 순수 분석 로직(`lib/analyze.js`·`lib/heatmap.js`)과 서버 클라이언트(`lib/genrank.js`)를 분리했고 단위 테스트 12개가 있습니다. 외부 지도 키·CDN 없이 저장소 안의 Natural Earth 기반 SVG 경로로 그립니다. 서버 메모리 캐시 + 엣지 캐시(부분 실패 응답은 `no-store`)로 호출 한도 안에 머무르며, 키는 환경변수로만 읽습니다. |
 
 ---
 
@@ -210,6 +216,7 @@ README.md
 - 카테고리는 소비자 관심이 높은 6개만 다룹니다. GenRank.com의 전체 622개 한국어 카테고리를 검색하는 순위표가 아닙니다.
 - `matrix`의 언급 비율은 최근 4주 답변 기준이고, 주간 순위(`rankings`)는 주간 점수 기준입니다. 두 수치의 기간이 다르므로 같은 화면에서도 1위와 "최다 언급"이 다를 수 있습니다. 화면에 각각의 기간을 적었습니다.
 - 지역별 질문은 GenRank.com이 측정하는 카페·베이커리와 치과에만 있습니다. 나머지 카테고리는 전국 단위만 측정합니다.
+- 지도에 색이 칠해진 곳은 6개 지역뿐입니다. GenRank API v2에는 광역 17곳·시군구 67곳(카페 75곳·치과 73곳 지역 질문 공개)이 있지만, 분당 30건·하루 1,000건 호출 한도를 지키려고 6곳만 불러옵니다. 지도 경계는 단순화한 스타일라이즈드 SVG이며 법적 경계 자료가 아니고, 울릉도·독도·백령도 등 먼 섬은 생략했습니다.
 - 폴백 스냅샷은 2026-12-21 수집분입니다. 이후 주가 바뀐 뒤 API 오류가 나면 스냅샷은 "측정 주 2026-12-20"임을 배너에 밝혀 표시합니다.
 - 다음 단계: 공모전 제출 페이지에 배포 URL(<https://genrank-ai-advisor.vercel.app>)과 첫 커밋 주소를 넣어 제출합니다.
 
@@ -236,6 +243,11 @@ README.md
   - Sub Blue: Pantone 539 C `#00264B`, 285 C `#0072CE`, 299 C `#00A3E0`, 292 C `#69B3E7`, 290 C `#B9D9EB`
   - Status: Pantone 368 C `#78BE20`(상승·일치), 485 C `#DA291C`(하락·경고), 130 C `#F2A900`(주의), GOLD `#B4975A`
   - Neutral: Cool Gray 2 C `#D0D0CE`, 3 C `#C8C9C7`, 8 C `#888B8D`, 10 C `#63666A`
+
+### 지도·지리 데이터
+
+- **지도 경계**: Natural Earth — Admin 1 – States, Provinces (1:10m), <https://www.naturalearthdata.com/> · **퍼블릭 도메인**(출처 표기는 의무가 아니지만 화면 푸터와 지도 카드에 적었습니다). `scripts/build-korea-map.py`가 대한민국 17개 시도만 추려 약 0.6km 단위로 단순화하고 등장방형 투영(위도 36° 보정)으로 SVG 경로를 만듭니다. 울릉도·독도·백령도 등 먼 섬은 생략했습니다.
+- 외부 지도 키·타일 서버·런타임 CDN 없이 저장소에 들어 있는 SVG 경로로 그립니다.
 
 ### 오픈소스 라이브러리
 

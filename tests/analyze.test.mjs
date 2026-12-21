@@ -8,11 +8,20 @@ import {
   buildInsight,
   buildQuestionResult,
   buildRegional,
+  buildRegionCatalog,
   eulReul,
   eunNeun,
   gwaWa,
 } from "../lib/analyze.js";
-import { CURATED_CATEGORIES, MODEL_ORDER } from "../lib/config.js";
+import { CURATED_CATEGORIES, CURATED_REGIONS, MODEL_ORDER } from "../lib/config.js";
+import { KOREA_MAP } from "../lib/korea-map.js";
+import {
+  HEAT_COLORS,
+  getHeatMetric,
+  heatLegend,
+  heatLevel,
+  heatScale,
+} from "../lib/heatmap.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const seed = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "data", "seed.json"), "utf-8"));
@@ -210,4 +219,118 @@ test("buildQuestionResult and buildRegional keep their input counts", () => {
   });
   assert.equal(regional.available, false);
   assert.equal(regional.regions[0].available, false);
+  assert.equal(regional.regions[0].heat, null);
+  assert.equal(regional.catalog, null);
+});
+
+test("korea map geometry covers the six curated regions inside the viewBox", () => {
+  assert.equal(KOREA_MAP.provinces.length, 17);
+  assert.ok(KOREA_MAP.attribution.includes("Natural Earth"));
+  for (const region of CURATED_REGIONS) {
+    if (region.mapKind === "shape") {
+      const province = KOREA_MAP.provinces.find((p) => p.id === region.mapId);
+      assert.ok(province, `${region.slug} → ${region.mapId}`);
+      assert.ok(province.d.startsWith("M") && province.d.endsWith("Z"));
+      assert.equal(province.label.length, 2);
+    } else {
+      const point = KOREA_MAP.regionPoints[region.mapId];
+      assert.ok(point && Number.isFinite(point.x) && Number.isFinite(point.y), region.slug);
+      assert.ok(point.x > 0 && point.x < KOREA_MAP.width && point.y > 0 && point.y < KOREA_MAP.height);
+    }
+  }
+  for (const province of KOREA_MAP.provinces) {
+    const pairs = province.d.match(/-?\d+(?:\.\d+)?,-?\d+(?:\.\d+)?/g) || [];
+    assert.ok(pairs.length >= 3, province.id);
+    for (const pair of pairs) {
+      const [x, y] = pair.split(",").map(Number);
+      assert.ok(x >= 0 && x <= KOREA_MAP.width, `${province.id} x=${x}`);
+      assert.ok(y >= 0 && y <= KOREA_MAP.height, `${province.id} y=${y}`);
+    }
+  }
+});
+
+test("regional heat metrics agree with the first picks and stay in range", () => {
+  for (const [categoryKey, regional] of Object.entries(seed.regional)) {
+    assert.ok(regional.catalog, `${categoryKey} catalog`);
+    assert.equal(regional.catalog.total, 84);
+    assert.equal(regional.catalog.sido, 17);
+    assert.equal(regional.catalog.sigungu, 67);
+    assert.ok(regional.catalog.published >= 70, `${categoryKey} published`);
+    assert.equal(
+      regional.catalog.publishedSido + regional.catalog.publishedSigungu,
+      regional.catalog.published
+    );
+    for (const item of regional.regions) {
+      const heat = item.heat;
+      assert.ok(heat, `${categoryKey} ${item.region.slug}`);
+      const withEntities = item.firstPicks.length;
+      assert.equal(heat.agreement.modelsWithEntities, withEntities);
+      const counts = new Map();
+      for (const pick of item.firstPicks) counts.set(pick.name, (counts.get(pick.name) || 0) + 1);
+      const maxCount = Math.max(...counts.values());
+      assert.equal(heat.agreement.leaderModels, maxCount);
+      assert.ok(Math.abs(heat.agreement.ratio - maxCount / withEntities) < 0.01);
+      assert.equal(heat.agreement.branches, counts.size);
+      if (maxCount < 2) assert.equal(heat.agreement.leaderName, null);
+      assert.ok(heat.topBrand && heat.topBrand.mentions > 0);
+      assert.ok(heat.topBrand.mentions <= heat.topBrand.trials);
+      assert.equal(heat.topBrand.trials, 24);
+      assert.ok(heat.totalMentions >= heat.topBrand.mentions);
+      assert.ok(heat.distinctBrands >= 1);
+      assert.ok(heat.window.fromWeek && heat.window.toWeek);
+      for (let i = 1; i < heat.topBrands.length; i += 1) {
+        assert.ok(heat.topBrands[i - 1].mentions >= heat.topBrands[i].mentions);
+      }
+    }
+  }
+});
+
+test("heat scale splits a metric range into four labelled steps", () => {
+  const scale = heatScale([15, 8, 11, 12, 6, 14]);
+  assert.equal(scale.min, 6);
+  assert.equal(scale.max, 15);
+  assert.deepEqual(scale.cuts, [8, 11, 13]);
+  assert.equal(heatLevel(6, scale), 0);
+  assert.equal(heatLevel(8, scale), 1);
+  assert.equal(heatLevel(11, scale), 2);
+  assert.equal(heatLevel(15, scale), 3);
+  assert.equal(heatLevel(null, scale), null);
+
+  const metric = getHeatMetric("topMentions");
+  const { steps } = heatLegend(metric, seed.regional["places-cafes"].regions);
+  assert.equal(steps.length, 4);
+  assert.deepEqual(steps.map((s) => s.label), ["6~7회", "8~10회", "11~12회", "13~15회"]);
+  assert.equal(steps[0].color, HEAT_COLORS[0]);
+  assert.equal(steps[3].color, HEAT_COLORS[3]);
+
+  const agreeMetric = getHeatMetric("agreement");
+  const agreeScale = heatScale(seed.regional["services-health-dental"].regions.map((r) => agreeMetric.value(r)));
+  assert.equal(agreeScale.min, 17);
+  assert.equal(agreeScale.max, 40);
+  assert.equal(heatLevel(40, agreeScale), 3);
+
+  // every value equal → one step, no division by zero
+  const flat = heatScale([17, 17, 17]);
+  assert.equal(flat.single, true);
+  assert.equal(heatLevel(17, flat), 2);
+  const flatLegend = heatLegend(agreeMetric, [{ heat: { agreement: { ratio: 1 } } }, { heat: { agreement: { ratio: 1 } } }]);
+  assert.equal(flatLegend.steps.length, 1);
+
+  const catalog = buildRegionCatalog(
+    {
+      regions: [
+        { slug: "a", level: "sido", leaves: [{ key: "places-cafes", published: true }] },
+        { slug: "b", level: "sigungu", leaves: [{ key: "places-cafes", published: false }] },
+      ],
+    },
+    "places-cafes"
+  );
+  assert.deepEqual(catalog, {
+    total: 2,
+    sido: 1,
+    sigungu: 1,
+    published: 1,
+    publishedSido: 1,
+    publishedSigungu: 0,
+  });
 });
