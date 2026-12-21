@@ -52,6 +52,12 @@ def main() -> int:
         check("AI 6곳 추천 카드", page.locator(".model-pick-card").count() == 6)
         check("AI 언급 히트맵 상위 10", page.locator(".heatmap tbody tr").count() == 10)
         check("인용 출처 카드 6장", page.locator(".cite-card").count() == 6)
+        check(
+            "연관분석 네트워크 렌더링(노드 14·엣지)",
+            page.locator("#network .assoc-svg .assoc-node").count() == 14
+            and page.locator("#network .assoc-edge").count() > 0,
+            f"nodes={page.locator('#network .assoc-node').count()} edges={page.locator('#network .assoc-edge').count()}",
+        )
         check("주간 순위 10행", page.locator(".rank-table tbody tr").count() == 10)
         check("질문 탭", page.locator(".q-tab").count() >= 3, str(page.locator(".q-tab").count()))
         check("질문별 AI 답변 카드 6장", page.locator("#questions .answer-card").count() == 6)
@@ -196,6 +202,11 @@ def main() -> int:
         widths = mobile.evaluate("[document.documentElement.scrollWidth, window.innerWidth]")
         check("모바일 가로 넘침 없음", widths[0] <= widths[1] + 1, str(widths))
         check("모바일 탭 6개", mobile.locator(".segments button").count() == 6)
+        check(
+            "모바일 연관분석 네트워크 세로형",
+            mobile.locator("#network .assoc-svg").get_attribute("data-layout") == "compact"
+            and mobile.locator("#network .assoc-node").count() == 14,
+        )
 
         # 모바일 지역 히트맵: 지도 상단 · 상세 하단 · 가로 넘침 0
         mobile.locator(".segments button", has_text="카페·베이커리").click()

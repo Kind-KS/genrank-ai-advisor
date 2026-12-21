@@ -5,6 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import {
+  buildAssociationNetwork,
   buildInsight,
   buildQuestionResult,
   buildRegional,
@@ -333,4 +334,115 @@ test("heat scale splits a metric range into four labelled steps", () => {
     publishedSido: 1,
     publishedSigungu: 0,
   });
+});
+
+// ── 연관분석 네트워크 ─────────────────────────────────────────────────────────
+
+test("association network turns matrix and citations into weighted AI↔brand / AI↔domain edges", () => {
+  for (const [categoryKey, insight] of Object.entries(seed.insights)) {
+    const network = buildAssociationNetwork(insight);
+    assert.equal(network.models.length, 6, categoryKey);
+    assert.deepEqual(
+      network.models.map((m) => m.id),
+      MODEL_ORDER,
+      `${categoryKey} model order`
+    );
+
+    // AI ↔ 브랜드: 상위 8개 브랜드, 언급 비율(share)이 엣지 굵기
+    assert.equal(network.brand.targets.length, 8, categoryKey);
+    assert.deepEqual(
+      network.brand.targets.map((t) => t.name),
+      insight.matrix.rows.slice(0, 8).map((r) => r.name),
+      `${categoryKey} brand order`
+    );
+    const brandTargetIds = new Set(network.brand.targets.map((t) => t.id));
+    const expectedBrandEdges = insight.matrix.rows
+      .slice(0, 8)
+      .flatMap((row) => row.cells.filter((cell) => cell.mentions > 0));
+    assert.equal(network.brand.edges.length, expectedBrandEdges.length, categoryKey);
+    for (const edge of network.brand.edges) {
+      assert.ok(MODEL_ORDER.includes(edge.source), edge.source);
+      assert.ok(brandTargetIds.has(edge.target), edge.target);
+      assert.ok(edge.share > 0 && edge.share <= 1, `${edge.id} share=${edge.share}`);
+      assert.equal(edge.weight, edge.share);
+      assert.ok(edge.mentions > 0 && edge.mentions <= edge.trials);
+      assert.ok(Number.isInteger(edge.order) && edge.order >= 1);
+    }
+
+    // 각 AI의 1위 표시는 matrix.modelPicks의 최다 언급과 맞물린다(화면에 있으면 그 브랜드가 1위).
+    for (const pick of insight.matrix.modelPicks) {
+      const mine = network.brand.edges.filter((edge) => edge.source === pick.modelId);
+      if (!mine.length) continue;
+      const tops = mine.filter((edge) => edge.isTop).map((edge) => edge.targetName);
+      const pickNames = pick.top.map((t) => t.name).filter((name) => topNamesIn(network, name));
+      if (pickNames.length) {
+        assert.deepEqual([...tops].sort(), [...pickNames].sort(), `${categoryKey} ${pick.name}`);
+      } else {
+        assert.ok(tops.length >= 1, `${categoryKey} ${pick.name} fallback top`);
+      }
+      assert.ok(tops.every((name) => mine.find((e) => e.targetName === name).order === 1));
+    }
+
+    // AI ↔ 인용 도메인: 인용 답변 수 상위 8곳, 답변 대비 인용 비율(share)이 엣지 굵기
+    assert.ok(network.citation.available, categoryKey);
+    assert.equal(network.citation.targets.length, 8, categoryKey);
+    const responses = network.citation.targets.map((t) => t.responses);
+    for (let i = 1; i < responses.length; i += 1) {
+      assert.ok(responses[i - 1] >= responses[i], `${categoryKey} domain order`);
+    }
+    const domainIds = new Set(network.citation.targets.map((t) => t.id));
+    let expectedDomainEdges = 0;
+    for (const target of network.citation.targets) {
+      assert.ok(target.type && target.label, target.id);
+      expectedDomainEdges += target.byModel.length;
+    }
+    assert.equal(network.citation.edges.length, expectedDomainEdges, categoryKey);
+    for (const edge of network.citation.edges) {
+      assert.ok(MODEL_ORDER.includes(edge.source), edge.source);
+      assert.ok(domainIds.has(edge.target), edge.target);
+      assert.ok(edge.share > 0 && edge.share <= 1, `${edge.id} share=${edge.share}`);
+      assert.ok(edge.responses > 0 && edge.responses <= edge.answers);
+    }
+    for (const model of network.models) {
+      const mine = network.citation.edges.filter((edge) => edge.source === model.id);
+      if (!mine.length) continue;
+      const maxResponses = Math.max(...mine.map((edge) => edge.responses));
+      const tops = mine.filter((edge) => edge.isTop);
+      assert.ok(tops.length >= 1, `${categoryKey} ${model.name} citation top`);
+      assert.ok(tops.every((edge) => edge.responses === maxResponses));
+      assert.ok(tops.every((edge) => edge.order === 1));
+    }
+  }
+});
+
+function topNamesIn(network, name) {
+  return network.brand.targets.some((target) => target.name === name);
+}
+
+test("association network respects limits and survives missing citations", () => {
+  const insight = seed.insights["services-financial-banks"];
+  const small = buildAssociationNetwork(insight, { brandLimit: 5, domainLimit: 3 });
+  assert.equal(small.brand.targets.length, 5);
+  assert.equal(small.citation.targets.length, 3);
+  assert.ok(small.brand.edges.every((edge) => small.brand.targets.some((t) => t.id === edge.target)));
+  assert.ok(small.citation.edges.every((edge) => small.citation.targets.some((t) => t.id === edge.target)));
+  // 표시 범위가 좁아져도 각 AI의 1위는 화면 안에서 정해진다.
+  for (const model of small.models) {
+    const mine = small.brand.edges.filter((edge) => edge.source === model.id);
+    if (mine.length) assert.ok(mine.some((edge) => edge.isTop), model.id);
+  }
+
+  const noCitations = buildAssociationNetwork({
+    ...insight,
+    citations: { weekStart: null, domains: [], typeTotals: [], modelProfiles: [] },
+  });
+  assert.equal(noCitations.citation.available, false);
+  assert.equal(noCitations.citation.targets.length, 0);
+  assert.equal(noCitations.citation.edges.length, 0);
+  assert.ok(noCitations.brand.edges.length > 0);
+
+  const emptyNetwork = buildAssociationNetwork({ models: [], matrix: { rows: [] }, citations: null });
+  assert.equal(emptyNetwork.brand.targets.length, 0);
+  assert.equal(emptyNetwork.brand.edges.length, 0);
+  assert.equal(emptyNetwork.citation.available, false);
 });

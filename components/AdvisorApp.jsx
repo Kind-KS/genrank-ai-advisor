@@ -13,6 +13,7 @@ import {
   CategoryHead,
   CitationSection,
   AiDiffSection,
+  AssociationSection,
   QuestionSection,
   RegionalSection,
   SiteFooter,
@@ -296,6 +297,7 @@ export default function AdvisorApp() {
             <CategoryHead data={insight} />
             <VerdictSection data={insight} />
             <AiDiffSection data={insight} />
+            <AssociationSection data={insight} />
             <CitationSection data={insight} />
             <TrendSection data={insight} />
             <QuestionSection

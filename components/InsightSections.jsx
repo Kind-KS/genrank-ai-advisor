@@ -19,6 +19,9 @@ import {
   heatLegend,
   heatLevel,
 } from "@/lib/heatmap.js";
+import AssociationSection from "@/components/AssociationNetwork.jsx";
+
+export { AssociationSection };
 
 const REPORT_TAGS = {
   ranking: "주간 순위",
